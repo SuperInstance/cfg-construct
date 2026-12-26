@@ -22,7 +22,12 @@ pub enum Instruction {
     /// Assignment: target = value.
     Assign { target: String, value: String },
     /// Binary operation.
-    BinOp { dest: String, op: String, lhs: String, rhs: String },
+    BinOp {
+        dest: String,
+        op: String,
+        lhs: String,
+        rhs: String,
+    },
     /// Conditional branch.
     Branch { cond: String },
     /// Unconditional jump target.
@@ -30,7 +35,10 @@ pub enum Instruction {
     /// Return.
     Return { value: Option<String> },
     /// Phi node.
-    Phi { dest: String, sources: Vec<(BlockId, String)> },
+    Phi {
+        dest: String,
+        sources: Vec<(BlockId, String)>,
+    },
 }
 
 /// A basic block containing a sequence of instructions.
@@ -71,7 +79,10 @@ impl BasicBlock {
     /// Returns true if this block ends with a terminator.
     pub fn is_terminated(&self) -> bool {
         self.instructions.last().is_some_and(|i| {
-            matches!(i, Instruction::Branch { .. } | Instruction::Jump { .. } | Instruction::Return { .. })
+            matches!(
+                i,
+                Instruction::Branch { .. } | Instruction::Jump { .. } | Instruction::Return { .. }
+            )
         })
     }
 
@@ -104,7 +115,10 @@ mod tests {
     #[test]
     fn test_push_instruction() {
         let mut block = BasicBlock::new(BlockId(0));
-        block.push(Instruction::Assign { target: "x".into(), value: "1".into() });
+        block.push(Instruction::Assign {
+            target: "x".into(),
+            value: "1".into(),
+        });
         assert_eq!(block.len(), 1);
     }
 

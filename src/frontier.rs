@@ -16,27 +16,28 @@ impl DominanceFrontier {
     pub fn compute(cfg: &Cfg, dom: &DominanceTree) -> Self {
         let mut frontiers: HashMap<BlockId, HashSet<BlockId>> = HashMap::new();
 
-        for block in cfg.blocks() {
-            frontiers.insert(block.id, HashSet::new());
+        for b in 0..cfg.len() {
+            frontiers.insert(BlockId(b), HashSet::new());
         }
 
-        // For each join point (block with multiple predecessors)
-        for block in cfg.blocks() {
-            if block.predecessors.len() < 2 {
+        // Walk up from each predecessor of `b` to the immediate dominator of
+        // `b`. The entry has none, so for edges back to it the walk goes to
+        // the root and includes the entry itself.
+        let preds = cfg.predecessor_lists();
+        for (b, preds) in preds.iter().enumerate() {
+            let block = BlockId(b);
+            if !dom.is_reachable(block) {
                 continue;
             }
-            for &pred in &block.predecessors {
-                let mut runner = pred;
-                loop {
-                    if !dom.dominates(runner, block.id) {
-                        if let Some(df) = frontiers.get_mut(&runner) {
-                            df.insert(block.id);
+            for &pred in preds {
+                let mut runner = Some(BlockId(pred)).filter(|&p| dom.is_reachable(p));
+                while let Some(r) = runner.filter(|&r| Some(r) != dom.idom(block)) {
+                    if let Some(df) = frontiers.get_mut(&r) {
+                        if !df.insert(block) {
+                            break;
                         }
                     }
-                    match dom.idom(runner) {
-                        Some(parent) if parent != runner => runner = parent,
-                        _ => break,
-                    }
+                    runner = dom.idom(r);
                 }
             }
         }

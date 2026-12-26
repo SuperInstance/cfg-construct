@@ -13,3 +13,7 @@ pub use cfg::Cfg;
 pub use dominance::DominanceTree;
 pub use frontier::DominanceFrontier;
 pub use loop_detect::{LoopInfo, NaturalLoop};
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
