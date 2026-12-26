@@ -145,7 +145,9 @@ mod tests {
     #[test]
     fn test_exit_blocks() {
         let mut cfg = Cfg::new();
-        cfg.get_mut(BlockId::ENTRY).unwrap().push(Instruction::Return { value: None });
+        cfg.get_mut(BlockId::ENTRY)
+            .unwrap()
+            .push(Instruction::Return { value: None });
         let exits = cfg.exit_blocks();
         assert!(exits.contains(&BlockId::ENTRY));
     }

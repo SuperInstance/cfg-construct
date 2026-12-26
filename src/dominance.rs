@@ -42,7 +42,10 @@ impl DominanceTree {
                     continue;
                 }
                 // Intersect dominators of all predecessors
-                let preds: Vec<BlockId> = cfg.get(b).map(|blk| blk.predecessors.clone()).unwrap_or_default();
+                let preds: Vec<BlockId> = cfg
+                    .get(b)
+                    .map(|blk| blk.predecessors.clone())
+                    .unwrap_or_default();
                 let mut new_dom = all.clone();
                 for &p in &preds {
                     if let Some(pdom) = dom_sets.get(&p) {
@@ -65,11 +68,7 @@ impl DominanceTree {
                 continue;
             }
             if let Some(dom) = dom_sets.get(&b) {
-                let mut doms: Vec<BlockId> = dom
-                    .iter()
-                    .filter(|&&d| d != b)
-                    .copied()
-                    .collect();
+                let mut doms: Vec<BlockId> = dom.iter().filter(|&&d| d != b).copied().collect();
                 doms.sort_by(|a, b| {
                     let sa = dom_sets.get(a).map(|s| s.len()).unwrap_or(0);
                     let sb = dom_sets.get(b).map(|s| s.len()).unwrap_or(0);
