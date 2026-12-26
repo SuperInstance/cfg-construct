@@ -1,6 +1,6 @@
 //! Control flow graph construction.
 
-use crate::basic_block::{BasicBlock, BlockId};
+use crate::basic_block::{BasicBlock, BlockId, Instruction};
 
 /// A control flow graph.
 pub struct Cfg {
@@ -25,13 +25,15 @@ impl Cfg {
     }
 
     /// Add an edge from one block to another.
-    pub fn add_edge(&mut self, from: BlockId, to: BlockId) {
-        if let Some(block) = self.blocks.get_mut(from.0) {
-            block.add_successor(to);
+    ///
+    /// Returns `false`, and changes nothing, if either block does not exist.
+    pub fn add_edge(&mut self, from: BlockId, to: BlockId) -> bool {
+        if from.0 >= self.blocks.len() || to.0 >= self.blocks.len() {
+            return false;
         }
-        if let Some(block) = self.blocks.get_mut(to.0) {
-            block.add_predecessor(from);
-        }
+        self.blocks[from.0].add_successor(to);
+        self.blocks[to.0].add_predecessor(from);
+        true
     }
 
     /// Get a reference to a block.
@@ -64,34 +66,53 @@ impl Cfg {
         self.blocks.iter()
     }
 
-    /// Compute reverse postorder of blocks.
+    /// Reverse postorder of the blocks reachable from the entry.
     pub fn reverse_postorder(&self) -> Vec<BlockId> {
         let mut visited = vec![false; self.blocks.len()];
         let mut order = Vec::new();
-        self.rpo_dfs(self.entry, &mut visited, &mut order);
+        // An explicit stack, so a long chain cannot overflow the call stack.
+        let mut stack = vec![(self.entry.0, 0)];
+        visited[self.entry.0] = true;
+        while let Some((id, next)) = stack.pop() {
+            match self.blocks[id].successors.get(next) {
+                Some(&s) => {
+                    stack.push((id, next + 1));
+                    if visited.get(s.0) == Some(&false) {
+                        visited[s.0] = true;
+                        stack.push((s.0, 0));
+                    }
+                }
+                None => order.push(BlockId(id)),
+            }
+        }
         order.reverse();
         order
     }
 
-    fn rpo_dfs(&self, id: BlockId, visited: &mut [bool], order: &mut Vec<BlockId>) {
-        if visited[id.0] {
-            return;
-        }
-        visited[id.0] = true;
-        if let Some(block) = self.get(id) {
-            for &succ in &block.successors {
-                self.rpo_dfs(succ, visited, order);
+    /// Predecessors of every block, taken from the successor lists, so that
+    /// hand edits through `get_mut` cannot make the two disagree.
+    pub(crate) fn predecessor_lists(&self) -> Vec<Vec<usize>> {
+        let mut preds = vec![Vec::new(); self.blocks.len()];
+        for (from, block) in self.blocks.iter().enumerate() {
+            for s in &block.successors {
+                if let Some(p) = preds.get_mut(s.0) {
+                    p.push(from);
+                }
             }
         }
-        order.push(id);
+        preds
     }
 
     /// Compute all exit blocks (blocks with no successors or returning).
     pub fn exit_blocks(&self) -> Vec<BlockId> {
         self.blocks
             .iter()
-            .filter(|b| b.successors.is_empty())
-            .map(|b| b.id)
+            .enumerate()
+            .filter(|(_, b)| {
+                b.successors.is_empty()
+                    || matches!(b.instructions.last(), Some(Instruction::Return { .. }))
+            })
+            .map(|(i, _)| BlockId(i))
             .collect()
     }
 }
@@ -105,7 +126,6 @@ impl Default for Cfg {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::basic_block::Instruction;
 
     #[test]
     fn test_cfg_creation() {

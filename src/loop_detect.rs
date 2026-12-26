@@ -4,13 +4,16 @@ use crate::basic_block::BlockId;
 use crate::cfg::Cfg;
 use std::collections::{HashMap, HashSet};
 
-/// A detected natural loop.
+/// A natural loop: everything that shares one header.
+///
+/// Cycles entered at more than one block have no header that dominates them,
+/// so they are not natural loops and are not listed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NaturalLoop {
     /// The loop header.
     pub header: BlockId,
-    /// The back edge source.
-    pub back_edge: BlockId,
+    /// The sources of the back edges to the header, in block order.
+    pub back_edges: Vec<BlockId>,
     /// All blocks in the loop body (including header).
     pub body: HashSet<BlockId>,
 }
@@ -31,7 +34,7 @@ impl NaturalLoop {
         self.body.contains(&b)
     }
 
-    /// Nesting depth (1 = outermost).
+    /// Nesting depth of the header (1 = outermost).
     pub fn depth(&self, nesting: &LoopNesting) -> usize {
         nesting.depth(self.header).unwrap_or(1)
     }
@@ -44,7 +47,7 @@ pub struct LoopNesting {
 }
 
 impl LoopNesting {
-    /// Get the nesting depth of a block.
+    /// How many loops contain a block, or `None` if it is in no loop.
     pub fn depth(&self, b: BlockId) -> Option<usize> {
         self.depths.get(&b).copied()
     }
@@ -60,36 +63,33 @@ pub struct LoopInfo {
 impl LoopInfo {
     /// Detect natural loops in a CFG.
     pub fn detect(cfg: &Cfg) -> Self {
-        let mut loops = Vec::new();
-
-        // Find back edges: edges where the target dominates the source
-        // For simplicity, we use a simple dominance check
         let dom = crate::dominance::DominanceTree::compute(cfg);
+        let preds = cfg.predecessor_lists();
 
-        for block in cfg.blocks() {
-            for &succ in &block.successors {
-                if dom.dominates(succ, block.id) {
-                    // Back edge found: block -> succ where succ dominates block
-                    let body = Self::compute_loop_body(cfg, succ, block.id);
-                    loops.push(NaturalLoop {
-                        header: succ,
-                        back_edge: block.id,
-                        body,
-                    });
-                }
+        // A back edge goes to a block that dominates its source.
+        let mut loops = Vec::new();
+        for (h, incoming) in preds.iter().enumerate() {
+            let header = BlockId(h);
+            let back_edges: Vec<BlockId> = incoming
+                .iter()
+                .map(|&t| BlockId(t))
+                .filter(|&t| dom.dominates(header, t))
+                .collect();
+            if back_edges.is_empty() {
+                continue;
             }
+            let body = Self::compute_loop_body(&preds, &dom, header, &back_edges);
+            loops.push(NaturalLoop {
+                header,
+                back_edges,
+                body,
+            });
         }
 
-        // Compute nesting depths
         let mut depths = HashMap::new();
-        for header in loops.iter().map(|l| l.header) {
-            let depth = loops.iter().filter(|l| l.body.contains(&header)).count();
-            depths.insert(header, depth.max(1));
-        }
-        // Also set depths for body blocks
         for l in &loops {
             for &b in &l.body {
-                depths.entry(b).or_insert(1);
+                *depths.entry(b).or_insert(0) += 1;
             }
         }
 
@@ -97,25 +97,20 @@ impl LoopInfo {
         LoopInfo { loops, nesting }
     }
 
-    /// Compute the loop body for a natural loop with given header and back edge source.
-    fn compute_loop_body(cfg: &Cfg, header: BlockId, back_edge: BlockId) -> HashSet<BlockId> {
-        let mut body = HashSet::new();
-        body.insert(header);
-
-        // Walk backwards from back_edge to header
-        let mut stack = vec![back_edge];
+    /// Walk backwards from the back edges, stopping at the header.
+    fn compute_loop_body(
+        preds: &[Vec<usize>],
+        dom: &crate::dominance::DominanceTree,
+        header: BlockId,
+        back_edges: &[BlockId],
+    ) -> HashSet<BlockId> {
+        let mut body = HashSet::from([header]);
+        let mut stack = back_edges.to_vec();
         while let Some(node) = stack.pop() {
-            if node != header && body.insert(node) {
-                if let Some(block) = cfg.get(node) {
-                    for &pred in &block.predecessors {
-                        if !body.contains(&pred) {
-                            stack.push(pred);
-                        }
-                    }
-                }
+            if dom.is_reachable(node) && body.insert(node) {
+                stack.extend(preds[node.0].iter().map(|&p| BlockId(p)));
             }
         }
-
         body
     }
 
